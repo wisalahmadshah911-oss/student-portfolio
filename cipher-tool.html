@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data Detectives – Cipher Tool</title>
+<style>
+:root{--bg:#f3f5f2;--card:#fff;--ink:#1b2420;--mute:#5b6861;--line:#cfd7d1;--acc:#1f5f4a;--accink:#fff;--bad:#a4281f;--badbg:#fbe9e7;--ok:#1f6b3a;--mark:#ffe27a}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121815;--card:#1b231f;--ink:#e6ece8;--mute:#93a39a;--line:#33403a;--acc:#5fc19f;--accink:#08130e;--bad:#ff9a8f;--badbg:#3a1d1a;--ok:#7fd9a0;--mark:#6b5a10}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Georgia,"Times New Roman",serif}
+main{max-width:1100px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:1.7rem;margin:.2em 0}h2{font-size:1.1rem;margin:0 0 10px}
+p.sub{color:var(--mute);margin:0 0 18px}
+section{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px;margin-bottom:16px}
+label{display:block;font:600 13px system-ui,sans-serif;margin-bottom:4px}
+input,select,textarea,button{font:14px system-ui,sans-serif;color:var(--ink)}
+input[type=text],input[type=password],input[type=number],input[type=search],select,textarea{width:100%;padding:8px;border:1px solid var(--line);border-radius:4px;background:var(--bg)}
+textarea{min-height:150px;font-family:ui-monospace,Consolas,monospace;font-size:13px;resize:vertical}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.two{display:grid;gap:12px;grid-template-columns:1fr 1fr}
+@media(max-width:700px){.two{grid-template-columns:1fr}}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+button{padding:8px 14px;border-radius:4px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+button.p{background:var(--acc);color:var(--accink);border-color:var(--acc);font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+.chk{display:flex;gap:6px;align-items:center;font:13px system-ui,sans-serif}.chk input{width:auto}
+#err{display:none;background:var(--badbg);color:var(--bad);border:1px solid var(--bad);padding:10px;border-radius:4px;margin-bottom:16px;font:14px system-ui,sans-serif}
+#note{color:var(--mute);font:13px system-ui,sans-serif}
+.tw{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:4px;margin-top:10px}
+table{border-collapse:collapse;width:100%;font:13px system-ui,sans-serif}
+th,td{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}
+th{position:sticky;top:0;background:var(--card)}
+td.m{font-family:ui-monospace,Consolas,monospace;word-break:break-all;max-width:340px}
+td.bad{color:var(--bad)}td.ok{color:var(--ok)}
+mark{background:var(--mark);color:inherit}
+canvas{width:100%;height:auto;display:block;margin-top:10px}
+.hint{color:var(--mute);font:12px system-ui,sans-serif;margin-top:3px}
+</style>
+</head>
+<body>
+<main>
+<h1>Cipher tool</h1>
+<p class="sub">Encrypt and decrypt with Vigenère, AES-256-GCM or Affine. Reads the DD1 and DD2 record formats. Everything runs in your browser; keys are never stored or sent.</p>
+<div id="err" role="alert"></div>
+
+<section>
+<h2>1. Cipher, action and key</h2>
+<div class="grid">
+ <div><label for="cipher">Cipher</label>
+  <select id="cipher"><option value="vig">Vigenère</option><option value="aes">AES-256-GCM</option><option value="aff">Affine</option></select></div>
+ <div><label for="action">Action</label>
+  <select id="action"><option value="enc">Encrypt</option><option value="dec">Decrypt</option></select></div>
+ <div><label for="key">Key</label><input id="key" type="password" autocomplete="off" spellcheck="false">
+  <div class="hint" id="khint"></div></div>
+</div>
+<div class="row">
+ <label class="chk"><input type="checkbox" id="showkey"> Show key</label>
+ <label class="chk"><input type="checkbox" id="wrap"> <span id="wraplbl"></span></label>
+</div>
+</section>
+
+<section>
+<h2>2. Input</h2>
+<label for="file">Upload a CSV or TXT file</label>
+<input type="file" id="file" accept=".csv,.txt,text/csv,text/plain">
+<label for="txt" style="margin-top:12px">Or type / paste text</label>
+<textarea id="txt" placeholder="Type or paste text here"></textarea>
+<div class="row">
+ <label class="chk"><input type="checkbox" id="lines"> Treat each line as a separate record</label>
+</div>
+<div class="row">
+ <button class="p" id="runTxt">Run on text</button>
+</div>
+<div class="two" style="margin-top:12px">
+ <div><label for="orig">Original</label><textarea id="orig" readonly></textarea></div>
+ <div><label for="out">Result</label><textarea id="out" readonly></textarea></div>
+</div>
+</section>
+
+<section id="csvSec" hidden>
+<h2>3. CSV records</h2>
+<div class="grid">
+ <div><label for="colSel">Message column</label><select id="colSel"></select></div>
+ <div><label for="idSel">MessageID column</label><select id="idSel"></select></div>
+ <div><label for="search">Search rows and content</label><input type="search" id="search" placeholder="Find in ID, message or result"></div>
+</div>
+<div class="row">
+ <label class="chk">Rows <input type="number" id="from" min="1" style="width:80px" placeholder="from"> to <input type="number" id="to" min="1" style="width:80px" placeholder="to"></label>
+ <button id="selRange">Select range</button>
+ <button id="selShown">Select all shown</button>
+ <button id="selNone">Deselect all</button>
+ <button class="p" id="runCsv">Run on selected rows</button>
+</div>
+<div id="note"></div>
+<div class="tw"><table><thead><tr><th><input type="checkbox" id="chkAll" aria-label="Select all shown"></th><th>Row</th><th>ID</th><th>Original</th><th>Result</th><th>Status</th></tr></thead><tbody id="tb"></tbody></table></div>
+</section>
+
+<section>
+<h2>Output</h2>
+<div class="row" style="margin-top:0">
+ <button id="copy">Copy result</button>
+ <button id="dlCsv">Download CSV</button>
+ <button id="dlTxt">Download TXT</button>
+ <button id="clear">Clear all</button>
+</div>
+<div class="hint">CSV downloads keep every original column and record, and add Result and Status columns.</div>
+</section>
+
+<section>
+<h2>Letter frequency before and after Vigenère</h2>
+<div class="grid">
+ <div><label for="ckey">Vigenère key for the chart</label><input id="ckey" type="password" autocomplete="off" spellcheck="false"></div>
+</div>
+<div class="row"><button class="p" id="chartBtn">Show chart</button>
+ <span class="hint">Uses the selected CSV rows if any, otherwise the text box.</span></div>
+<canvas id="cv" width="1000" height="360" role="img" aria-label="Bar chart of A to Z letter percentages before and after Vigenère encryption"></canvas>
+</section>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let data=null,sel=new Set(),res=new Map(),last=null;
+
+/* ---------- ciphers ---------- */
+function vig(t,key,dec){
+  const k=key.toUpperCase().replace(/[^A-Z]/g,'');
+  if(!k)throw Error('Invalid key: the Vigenère key must contain at least one letter (A–Z).');
+  let i=0;
+  return t.replace(/[A-Za-z]/g,c=>{
+    const b=c<='Z'?65:97,s=k.charCodeAt(i++%k.length)-65;
+    return String.fromCharCode((c.charCodeAt(0)-b+(dec?26-s:s))%26+b);
+  });
+}
+function aff(t,key,dec){
+  const m=key.trim().split(/[,\s]+/).map(Number);
+  if(m.length!==2||m.some(n=>!Number.isInteger(n)))throw Error('Invalid key: Affine needs two whole numbers, for example 5,8.');
+  const a=((m[0]%26)+26)%26,b=((m[1]%26)+26)%26;
+  if(![1,3,5,7,9,11,15,17,19,21,23,25].includes(a))throw Error('Invalid key: Affine "a" must be coprime with 26 (1, 3, 5, 7, 9, 11, 15, 17, 19, 21, 23 or 25).');
+  let inv=1;while((a*inv)%26!==1)inv++;
+  return t.replace(/[A-Za-z]/g,c=>{
+    const o=c<='Z'?65:97,x=c.charCodeAt(0)-o;
+    return String.fromCharCode((dec?((inv*(x-b))%26+26)%26:(a*x+b)%26)+o);
+  });
+}
+const h2b=h=>new Uint8Array(h.match(/../g).map(x=>parseInt(x,16)));
+const b2h=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+async function aesKey(k,use){
+  k=k.trim();
+  if(!/^[0-9a-fA-F]{64}$/.test(k))throw Error('Invalid key: AES-256 needs exactly 64 hexadecimal characters (0–9, a–f).');
+  return crypto.subtle.importKey('raw',h2b(k),'AES-GCM',false,[use]);
+}
+async function aesEnc(t,key,wrap){
+  const K=await aesKey(key,'encrypt'),iv=crypto.getRandomValues(new Uint8Array(12));
+  const buf=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},K,new TextEncoder().encode(t)));
+  return(wrap?'DD2:':'')+[b2h(iv),b2h(buf.slice(-16)),b2h(buf.slice(0,-16))].join('.');
+}
+async function aesDec(s,key){
+  const p=s.split('.');
+  if(p.length!==3)throw Error('Invalid DD2 format: expected IV.tag.data (three parts separated by dots).');
+  const [iv,tag,ct]=p.map(x=>x.trim());
+  for(const [n,v] of [['IV',iv],['tag',tag],['data',ct]])
+    if(!/^[0-9a-fA-F]+$/.test(v)||v.length%2)throw Error(`Invalid DD2 format: the ${n} has non-hex characters or an odd length.`);
+  if(iv.length!==24)throw Error('Invalid DD2 format: the IV must be 12 bytes (24 hex characters).');
+  if(tag.length!==32)throw Error('Invalid DD2 format: the tag must be 16 bytes (32 hex characters).');
+  const K=await aesKey(key,'decrypt');
+  let pt;
+  try{pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:h2b(iv)},K,h2b(ct+tag));}
+  catch(e){throw Error('AES authentication failed: the key is wrong or the data was altered or corrupted.');}
+  return new TextDecoder().decode(pt);
+}
+function hdr(s,exp){
+  const m=s.trim().match(/^([A-Za-z]{2}\d):/);
+  if(!m)return s;
+  if(m[1]===exp)return s.trim().slice(4);
+  if(m[1]==='DD1'||m[1]==='DD2')throw Error(`This record is ${m[1]} (${m[1]==='DD1'?'Vigenère':'AES-256-GCM'}). Switch the cipher.`);
+  throw Error(`Invalid header "${m[1]}:" – expected ${exp}:. The record may be corrupted.`);
+}
+async function proc(t){
+  const c=$('cipher').value,dec=$('action').value==='dec',key=$('key').value,wrap=$('wrap').checked;
+  if(c==='vig'){const r=vig(dec?hdr(t,'DD1'):t,key,dec);return !dec&&wrap?'DD1:'+r:r;}
+  if(c==='aes')return dec?aesDec(hdr(t,'DD2').trim(),key):aesEnc(t,key,wrap);
+  return aff(t,key,dec);
+}
+
+/* ---------- csv ---------- */
+function parseCSV(s){
+  const rows=[];let r=[],f='',q=false;s=s.replace(/^\uFEFF/,'');
+  for(let i=0;i<s.length;i++){
+    const c=s[i];
+    if(q){if(c==='"'){if(s[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+    else if(c==='"')q=true;
+    else if(c===','){r.push(f);f=''}
+    else if(c==='\n'||c==='\r'){if(c==='\r'&&s[i+1]==='\n')i++;r.push(f);rows.push(r);r=[];f=''}
+    else f+=c;
+  }
+  if(f!==''||r.length){r.push(f);rows.push(r)}
+  return rows.filter(r=>r.some(x=>x!==''));
+}
+const csvCell=v=>/[",\r\n]/.test(v)?'"'+String(v).replace(/"/g,'""')+'"':String(v);
+const toCSV=rows=>rows.map(r=>r.map(csvCell).join(',')).join('\r\n');
+function save(name,text,type){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['\uFEFF'+text],{type}));a.download=name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+
+/* ---------- ui helpers ---------- */
+function err(m){const e=$('err');e.textContent=m;e.style.display=m?'block':'none';}
+function hl(t,q){
+  if(!q)return esc(t);
+  const re=new RegExp('('+q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','gi');
+  return t.split(re).map((p,i)=>i%2?'<mark>'+esc(p)+'</mark>':esc(p)).join('');
+}
+function updUI(){
+  const c=$('cipher').value,w=$('wrap'),dec=$('action').value==='dec';
+  $('khint').textContent={vig:'Letters only, for example a word.',aes:'64 hexadecimal characters (256 bits).',aff:'Two numbers a,b. Example: 5,8.'}[c];
+  $('wraplbl').textContent={vig:'Add DD1: prefix when encrypting',aes:'Add DD2: prefix when encrypting',aff:'No DD format for Affine'}[c];
+  w.disabled=c==='aff'||dec;if(w.disabled)w.checked=false;
+}
+['cipher','action'].forEach(i=>$(i).onchange=updUI);
+$('showkey').onchange=e=>{$('key').type=$('ckey').type=e.target.checked?'text':'password'};
+updUI();
+
+/* ---------- text mode ---------- */
+$('runTxt').onclick=async()=>{
+  err('');const t=$('txt').value;
+  if(!t.trim())return err('Enter or upload some text first.');
+  try{
+    let o;
+    if($('lines').checked){
+      const out=[];const L=t.split(/\r?\n/);
+      for(let i=0;i<L.length;i++){
+        if(!L[i].trim()){out.push(L[i]);continue}
+        try{out.push(await proc(L[i]))}catch(e){throw Error(`Line ${i+1}: ${e.message}`)}
+      }
+      o=out.join('\n');
+    }else o=await proc(t);
+    $('orig').value=t;$('out').value=o;
+    last={type:'text',orig:t,res:o,status:$('action').value==='enc'?'Encrypted':'Decrypted'};
+  }catch(e){err(e.message)}
+};
+
+/* ---------- file upload ---------- */
+$('file').onchange=async e=>{
+  err('');const f=e.target.files[0];if(!f)return;
+  const n=f.name.toLowerCase();
+  if(!n.endsWith('.csv')&&!n.endsWith('.txt'))return err('Unsupported file. Upload a .csv or .txt file.');
+  const text=await f.text();
+  if(n.endsWith('.txt')){$('txt').value=text;return}
+  const rows=parseCSV(text);
+  if(rows.length<2)return err('Invalid CSV: the file needs a header row and at least one record.');
+  data={name:f.name,headers:rows[0],rows:rows.slice(1)};
+  res=new Map();sel=new Set(data.rows.map((_,i)=>i));
+  const opts=data.headers.map((h,i)=>`<option value="${i}">${esc(h||'Column '+(i+1))}</option>`).join('');
+  $('colSel').innerHTML=opts;
+  $('idSel').innerHTML='<option value="-1">(row number)</option>'+opts;
+  let mi=data.headers.findIndex(h=>/message|text|content|body/i.test(h));if(mi<0)mi=data.headers.length-1;
+  let ii=data.headers.findIndex(h=>/^id$|message.?id|\bid\b/i.test(h));
+  $('colSel').value=mi;$('idSel').value=ii;
+  $('csvSec').hidden=false;$('from').max=$('to').max=data.rows.length;
+  render();
+};
+function render(){
+  if(!data)return;
+  const q=$('search').value.trim(),ql=q.toLowerCase(),mc=+$('colSel').value,ic=+$('idSel').value;
+  let shown=0,h='';
+  data.rows.forEach((r,i)=>{
+    const id=ic<0?String(i+1):(r[ic]??''),msg=r[mc]??'',rs=res.get(i);
+    if(ql&&!(id+' '+msg+' '+(rs?rs.out:'')).toLowerCase().includes(ql))return;
+    shown++;
+    const st=rs?rs.status:'Not processed';
+    h+=`<tr><td><input type="checkbox" data-i="${i}" ${sel.has(i)?'checked':''} aria-label="Select row ${i+1}"></td><td>${i+1}</td><td>${hl(id,q)}</td><td class="m">${hl(msg,q)}</td><td class="m">${rs?hl(rs.out,q):''}</td><td class="${rs?(rs.ok?'ok':'bad'):''}">${esc(st)}</td></tr>`;
+  });
+  $('tb').innerHTML=h||'<tr><td colspan="6">No rows match your search.</td></tr>';
+  $('note').textContent=`Showing ${shown} of ${data.rows.length} rows. ${sel.size} selected.`;
+  window._shown=[...$('tb').querySelectorAll('input[data-i]')].map(x=>+x.dataset.i);
+}
+$('tb').onchange=e=>{const i=+e.target.dataset.i;e.target.checked?sel.add(i):sel.delete(i);render()};
+$('chkAll').onchange=e=>{(window._shown||[]).forEach(i=>e.target.checked?sel.add(i):sel.delete(i));render()};
+$('selShown').onclick=()=>{(window._shown||[]).forEach(i=>sel.add(i));render()};
+$('selNone').onclick=()=>{sel.clear();render()};
+$('selRange').onclick=()=>{
+  err('');if(!data)return;
+  const a=+$('from').value||1,b=+$('to').value||data.rows.length;
+  if(a>b||a<1||b>data.rows.length)return err(`Invalid range. Use rows 1 to ${data.rows.length}, with "from" not above "to".`);
+  sel.clear();for(let i=a-1;i<b;i++)sel.add(i);render();
+};
+$('search').oninput=render;$('colSel').onchange=$('idSel').onchange=render;
+
+$('runCsv').onclick=async()=>{
+  err('');if(!data)return;
+  if(!sel.size)return err('Select at least one row to process.');
+  const mc=+$('colSel').value,act=$('action').value==='enc'?'Encrypted':'Decrypted';
+  let ok=0,bad=0;
+  for(const i of [...sel].sort((a,b)=>a-b)){
+    try{res.set(i,{out:await proc(data.rows[i][mc]??''),status:act,ok:true});ok++}
+    catch(e){res.set(i,{out:'',status:'Error: '+e.message,ok:false});bad++}
+  }
+  last={type:'csv'};render();
+  if(bad)err(`${bad} row(s) failed, ${ok} succeeded. See the Status column for each reason.`);
+};
+
+/* ---------- output actions ---------- */
+function resultText(){
+  if(last&&last.type==='csv'){
+    const ic=+$('idSel').value;
+    return [...res.entries()].sort((a,b)=>a[0]-b[0]).filter(([,v])=>v.ok)
+      .map(([i,v])=>(ic<0?i+1:data.rows[i][ic])+'\t'+v.out).join('\n');
+  }
+  return $('out').value;
+}
+$('copy').onclick=async()=>{
+  err('');const t=resultText();
+  if(!t)return err('Nothing to copy yet. Run a cipher first.');
+  try{await navigator.clipboard.writeText(t);$('copy').textContent='Copied';setTimeout(()=>$('copy').textContent='Copy result',1200)}
+  catch(e){err('Copy was blocked by the browser. Select the result and copy it manually.')}
+};
+$('dlTxt').onclick=()=>{
+  err('');const t=resultText();
+  if(!t)return err('Nothing to download yet. Run a cipher first.');
+  save('cipher-result.txt',t,'text/plain;charset=utf-8');
+};
+$('dlCsv').onclick=()=>{
+  err('');
+  if(last&&last.type==='csv'&&data){
+    const rows=[[...data.headers,'Result','Status'],...data.rows.map((r,i)=>{
+      const v=res.get(i);return [...r,v?v.out:'',v?v.status:'Not processed'];
+    })];
+    return save(data.name.replace(/\.csv$/i,'')+'-processed.csv',toCSV(rows),'text/csv;charset=utf-8');
+  }
+  if(last&&last.type==='text')
+    return save('cipher-result.csv',toCSV([['Original','Result','Status'],[last.orig,last.res,last.status]]),'text/csv;charset=utf-8');
+  err('Nothing to download yet. Run a cipher first.');
+};
+$('clear').onclick=()=>{
+  err('');['txt','orig','out','search','from','to','file','ckey'].forEach(i=>$(i).value='');
+  data=null;sel.clear();res=new Map();last=null;$('csvSec').hidden=true;$('tb').innerHTML='';
+  $('cv').getContext('2d').clearRect(0,0,1000,360);
+};
+
+/* ---------- chart ---------- */
+function freq(t){
+  const c=Array(26).fill(0);let n=0;
+  for(const ch of t.toUpperCase()){const k=ch.charCodeAt(0)-65;if(k>=0&&k<26&&ch.length===1&&/[A-Z]/.test(ch)){c[k]++;n++}}
+  return c.map(x=>n?x*100/n:0);
+}
+$('chartBtn').onclick=()=>{
+  err('');
+  let src=$('txt').value;
+  if(data&&sel.size){const mc=+$('colSel').value;src=[...sel].map(i=>data.rows[i][mc]??'').join('\n')}
+  if(!/[A-Za-z]/.test(src))return err('No letters to chart. Add text or select CSV rows first.');
+  let enc;try{enc=vig(src,$('ckey').value,false)}catch(e){return err(e.message)}
+  const a=freq(src),b=freq(enc),cv=$('cv'),g=cv.getContext('2d');
+  const st=getComputedStyle(document.body),ink=st.color,line=getComputedStyle(document.documentElement).getPropertyValue('--line').trim();
+  const c1=getComputedStyle(document.documentElement).getPropertyValue('--acc').trim(),c2='#d98a2b';
+  const W=1000,H=360,L=50,B=40,T=36,R=10,mx=Math.max(5,Math.ceil(Math.max(...a,...b)/5)*5);
+  g.clearRect(0,0,W,H);g.font='12px system-ui,sans-serif';g.fillStyle=ink;g.strokeStyle=line;
+  for(let v=0;v<=mx;v+=mx/5){
+    const y=H-B-(H-B-T)*v/mx;g.beginPath();g.moveTo(L,y);g.lineTo(W-R,y);g.stroke();
+    g.textAlign='right';g.fillText(v.toFixed(0)+'%',L-6,y+4);
+  }
+  const gw=(W-L-R)/26;
+  for(let i=0;i<26;i++){
+    const x=L+i*gw;
+    [[a[i],c1,0],[b[i],c2,1]].forEach(([v,col,k])=>{
+      const h=(H-B-T)*v/mx;g.fillStyle=col;g.fillRect(x+gw*.1+k*gw*.4,H-B-h,gw*.38,h);
+    });
+    g.fillStyle=ink;g.textAlign='center';g.fillText(String.fromCharCode(65+i),x+gw/2,H-B+16);
+  }
+  g.textAlign='left';g.fillStyle=c1;g.fillRect(L,8,12,12);g.fillStyle=ink;g.fillText('Before (original)',L+18,19);
+  g.fillStyle=c2;g.fillRect(L+150,8,12,12);g.fillStyle=ink;g.fillText('After Vigenère',L+168,19);
+};
+</script>
+</body>
+</html>
